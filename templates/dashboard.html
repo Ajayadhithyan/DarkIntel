@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Threat Dashboard{% endblock %}
+
+{% block content %}
+<!-- Stats Cards -->
+<div class="stats-grid">
+    <div class="stat-card stat-total">
+        <div class="stat-icon">🎯</div>
+        <div class="stat-info">
+            <span class="stat-value">{{ stats.total_threats }}</span>
+            <span class="stat-label">Total Threats</span>
+        </div>
+    </div>
+    <div class="stat-card stat-critical">
+        <div class="stat-icon">🔴</div>
+        <div class="stat-info">
+            <span class="stat-value">{{ stats.critical_high }}</span>
+            <span class="stat-label">Critical / High</span>
+        </div>
+    </div>
+    <div class="stat-card stat-recent">
+        <div class="stat-icon">📅</div>
+        <div class="stat-info">
+            <span class="stat-value">{{ stats.recent_count }}</span>
+            <span class="stat-label">Last 7 Days</span>
+        </div>
+    </div>
+    <div class="stat-card stat-risk">
+        <div class="stat-icon">📈</div>
+        <div class="stat-info">
+            <span class="stat-value">{{ stats.avg_risk_score }}</span>
+            <span class="stat-label">Avg Risk Score</span>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row -->
+<div class="charts-row">
+    <div class="chart-card">
+        <h3 class="chart-title">Threat Categories</h3>
+        <div class="chart-container">
+            <canvas id="categoryChart"></canvas>
+        </div>
+    </div>
+    <div class="chart-card">
+        <h3 class="chart-title">Severity Distribution</h3>
+        <div class="chart-container">
+            <canvas id="severityChart"></canvas>
+        </div>
+    </div>
+    <div class="chart-card chart-wide">
+        <h3 class="chart-title">Threats Over Time (30 Days)</h3>
+        <div class="chart-container chart-container-wide">
+            <canvas id="timelineChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Threats Table -->
+<div class="card">
+    <div class="card-header">
+        <h3>Recent Threats</h3>
+        <a href="/threats" class="btn btn-sm">View All →</a>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table" id="recentTable">
+            <thead>
+                <tr>
+                    <th>Severity</th>
+                    <th>Title</th>
+                    <th>Category</th>
+                    <th>Risk Score</th>
+                    <th>Source</th>
+                    <th>Status</th>
+                    <th>Time</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in recent %}
+                <tr onclick="location.href='/threat/{{ t.id }}'">
+                    <td><span class="badge badge-{{ t.severity }}">{{ t.severity | upper }}</span></td>
+                    <td class="cell-title">{{ t.title[:80] }}</td>
+                    <td><span class="tag tag-{{ t.category }}">{{ t.category | replace('_', ' ') }}</span></td>
+                    <td>
+                        <div class="risk-bar-mini">
+                            <div class="risk-fill" style="width:{{ t.risk_score }}%"></div>
+                            <span>{{ t.risk_score }}</span>
+                        </div>
+                    </td>
+                    <td>{{ t.source }}</td>
+                    <td><span class="status-pill status-{{ t.status }}">{{ t.status }}</span></td>
+                    <td class="cell-time">{{ t.created_at[:16] if t.created_at else 'N/A' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Top Sources -->
+<div class="charts-row">
+    <div class="chart-card">
+        <h3 class="chart-title">Top Sources</h3>
+        <div class="source-list">
+            {% for s in stats.top_sources %}
+            <div class="source-item">
+                <span class="source-name">🌐 {{ s.source }}</span>
+                <span class="source-count">{{ s.count }} threats</span>
+                <div class="source-bar">
+                    <div class="source-fill" style="width:{{ (s.count / stats.total_threats * 100) if stats.total_threats > 0 else 0 }}%"></div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="chart-card">
+        <h3 class="chart-title">Risk Score Distribution</h3>
+        <div class="chart-container">
+            <canvas id="riskChart"></canvas>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const catData = {{ stats.by_category | tojson }};
+const sevData = {{ stats.by_severity | tojson }};
+const timeline = {{ stats.timeline | tojson }};
+
+const catColors = {
+    data_leak: '#6366f1', stolen_credentials: '#ef4444', malware: '#f97316',
+    fraud: '#eab308', ransomware: '#dc2626', phishing: '#8b5cf6',
+    exploit: '#ec4899', carding: '#14b8a6', other: '#64748b'
+};
+const sevColors = {critical:'#dc2626', high:'#f97316', medium:'#eab308', low:'#3b82f6', info:'#64748b'};
+
+// Category Chart
+new Chart(document.getElementById('categoryChart'), {
+    type: 'doughnut',
+    data: {
+        labels: Object.keys(catData).map(k => k.replace('_', ' ')),
+        datasets: [{
+            data: Object.values(catData),
+            backgroundColor: Object.keys(catData).map(k => catColors[k] || '#64748b'),
+            borderWidth: 0, hoverOffset: 8
+        }]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {legend: {position:'bottom', labels: {color:'#cbd5e1', padding:12, font:{size:11}}}}
+    }
+});
+
+// Severity Chart
+new Chart(document.getElementById('severityChart'), {
+    type: 'doughnut',
+    data: {
+        labels: Object.keys(sevData).map(k => k.toUpperCase()),
+        datasets: [{
+            data: Object.values(sevData),
+            backgroundColor: Object.keys(sevData).map(k => sevColors[k] || '#64748b'),
+            borderWidth: 0, hoverOffset: 8
+        }]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {legend: {position:'bottom', labels: {color:'#cbd5e1', padding:12, font:{size:11}}}}
+    }
+});
+
+// Timeline Chart
+new Chart(document.getElementById('timelineChart'), {
+    type: 'line',
+    data: {
+        labels: timeline.map(t => t.date),
+        datasets: [{
+            label: 'Threats',
+            data: timeline.map(t => t.count),
+            borderColor: '#6366f1',
+            backgroundColor: 'rgba(99,102,241,0.15)',
+            fill: true, tension: 0.4, pointRadius: 4,
+            pointBackgroundColor: '#6366f1'
+        }]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false,
+        scales: {
+            x: {ticks:{color:'#94a3b8',maxTicksLimit:10}, grid:{color:'rgba(148,163,184,0.1)'}},
+            y: {ticks:{color:'#94a3b8'}, grid:{color:'rgba(148,163,184,0.1)'}, beginAtZero:true}
+        },
+        plugins: {legend:{display:false}}
+    }
+});
+
+// Risk Score Chart (fetch from API for distribution)
+fetch('/api/threats?limit=200').then(r=>r.json()).then(threats => {
+    const buckets = [0,0,0,0,0]; // 0-20, 20-40, 40-60, 60-80, 80-100
+    threats.forEach(t => {
+        const s = t.risk_score || 0;
+        if(s>=80) buckets[4]++;
+        else if(s>=60) buckets[3]++;
+        else if(s>=40) buckets[2]++;
+        else if(s>=20) buckets[1]++;
+        else buckets[0]++;
+    });
+    new Chart(document.getElementById('riskChart'), {
+        type: 'bar',
+        data: {
+            labels: ['0-20','20-40','40-60','60-80','80-100'],
+            datasets: [{
+                label: 'Threats',
+                data: buckets,
+                backgroundColor: ['#64748b','#3b82f6','#eab308','#f97316','#dc2626'],
+                borderRadius: 6, borderWidth: 0
+            }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            scales: {
+                x: {ticks:{color:'#94a3b8'}, grid:{display:false}},
+                y: {ticks:{color:'#94a3b8'}, grid:{color:'rgba(148,163,184,0.1)'}, beginAtZero:true}
+            },
+            plugins: {legend:{display:false}}
+        }
+    });
+});
+</script>
+{% endblock %}

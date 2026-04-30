@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Threats{% endblock %}
+{% block page_title %}Threat Intelligence Feed{% endblock %}
+
+{% block content %}
+<!-- Filters -->
+<div class="filter-bar">
+    <form class="filter-form" method="GET" action="/threats">
+        <select name="category" class="filter-select" id="filterCategory">
+            <option value="">All Categories</option>
+            {% for c in categories %}
+            <option value="{{ c }}" {% if category == c %}selected{% endif %}>{{ c | replace('_',' ') | title }}</option>
+            {% endfor %}
+        </select>
+        <select name="severity" class="filter-select" id="filterSeverity">
+            <option value="">All Severities</option>
+            {% for s in ['critical','high','medium','low','info'] %}
+            <option value="{{ s }}" {% if severity == s %}selected{% endif %}>{{ s | upper }}</option>
+            {% endfor %}
+        </select>
+        <select name="status" class="filter-select" id="filterStatus">
+            <option value="">All Status</option>
+            {% for s in ['new','investigating','resolved','false_positive'] %}
+            <option value="{{ s }}" {% if status == s %}selected{% endif %}>{{ s | replace('_',' ') | title }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-primary" id="btnFilter">Filter</button>
+        <a href="/threats" class="btn btn-ghost" id="btnClearFilter">Clear</a>
+    </form>
+    <div class="filter-info">
+        Showing {{ threats | length }} of {{ total }} threats
+    </div>
+</div>
+
+<!-- Threats Table -->
+<div class="card">
+    <div class="table-wrap">
+        <table class="data-table" id="threatsTable">
+            <thead>
+                <tr>
+                    <th>Severity</th>
+                    <th>Title</th>
+                    <th>Category</th>
+                    <th>Risk</th>
+                    <th>Source</th>
+                    <th>ML Conf.</th>
+                    <th>Status</th>
+                    <th>Date</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in threats %}
+                <tr onclick="location.href='/threat/{{ t.id }}'" class="clickable-row">
+                    <td><span class="badge badge-{{ t.severity }}">{{ t.severity | upper }}</span></td>
+                    <td class="cell-title">{{ t.title[:90] }}</td>
+                    <td><span class="tag tag-{{ t.category }}">{{ t.category | replace('_',' ') }}</span></td>
+                    <td>
+                        <div class="risk-bar-mini">
+                            <div class="risk-fill" style="width:{{ t.risk_score }}%"></div>
+                            <span>{{ t.risk_score }}</span>
+                        </div>
+                    </td>
+                    <td>{{ t.source }}</td>
+                    <td>{{ "%.0f%%" | format(t.ml_confidence * 100) if t.ml_confidence else 'N/A' }}</td>
+                    <td><span class="status-pill status-{{ t.status }}">{{ t.status }}</span></td>
+                    <td class="cell-time">{{ t.created_at[:10] if t.created_at else '' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+{% if total > per_page %}
+<div class="pagination">
+    {% if page > 1 %}
+    <a href="?page={{ page-1 }}{% if category %}&category={{ category }}{% endif %}{% if severity %}&severity={{ severity }}{% endif %}" class="btn btn-sm">← Prev</a>
+    {% endif %}
+    <span class="page-info">Page {{ page }} of {{ ((total - 1) // per_page) + 1 }}</span>
+    {% if page * per_page < total %}
+    <a href="?page={{ page+1 }}{% if category %}&category={{ category }}{% endif %}{% if severity %}&severity={{ severity }}{% endif %}" class="btn btn-sm">Next →</a>
+    {% endif %}
+</div>
+{% endif %}
+{% endblock %}

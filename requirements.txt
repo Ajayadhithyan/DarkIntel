@@ -1,0 +1,9 @@
+flask==3.1.0
+requests==2.32.3
+beautifulsoup4==4.13.3
+pysocks==1.7.1
+scikit-learn==1.6.1
+nltk==3.9.1
+schedule==1.2.2
+pymongo==4.11.3
+python-dotenv==1.0.1

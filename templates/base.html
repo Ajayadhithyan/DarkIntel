@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Dark Web Threat Intelligence Platform — Monitor, analyze, and visualize cybersecurity threats from the dark web.">
+    <title>{% block title %}Dashboard{% endblock %} — DarkIntel</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-brand">
+            <div class="brand-icon">🕸️</div>
+            <div>
+                <h1 class="brand-name">DarkIntel</h1>
+                <span class="brand-tag">Threat Intelligence</span>
+            </div>
+        </div>
+        <nav class="sidebar-nav">
+            <a href="/" class="nav-item {% if request.path == '/' %}active{% endif %}" id="nav-dashboard">
+                <span class="nav-icon">📊</span> Dashboard
+            </a>
+            <a href="/threats" class="nav-item {% if '/threats' in request.path %}active{% endif %}" id="nav-threats">
+                <span class="nav-icon">⚠️</span> Threats
+            </a>
+            <a href="/alerts" class="nav-item {% if '/alerts' in request.path %}active{% endif %}" id="nav-alerts">
+                <span class="nav-icon">🔔</span> Alerts
+                {% if stats is defined and stats.unread_alerts is defined and stats.unread_alerts > 0 %}
+                <span class="nav-badge">{{ stats.unread_alerts }}</span>
+                {% endif %}
+            </a>
+            <a href="/sources" class="nav-item {% if '/sources' in request.path %}active{% endif %}" id="nav-sources">
+                <span class="nav-icon">🌐</span> Sources
+            </a>
+            <a href="/settings" class="nav-item {% if '/settings' in request.path %}active{% endif %}" id="nav-settings">
+                <span class="nav-icon">⚙️</span> Settings
+            </a>
+        </nav>
+        <div class="sidebar-footer">
+            <div class="tor-status" id="sidebarTorStatus">
+                <span class="status-dot" id="torDot"></span>
+                <span id="torLabel">🔴 LIVE MODE</span>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <header class="top-bar">
+            <div class="top-bar-left">
+                <button class="menu-toggle" id="menuToggle" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
+                <h2 class="page-title">{% block page_title %}Dashboard{% endblock %}</h2>
+            </div>
+            <div class="top-bar-right" style="display:flex;align-items:center;gap:10px;">
+                <div style="position:relative;">
+                    <input type="text" id="globalSearch" placeholder="Search threats..." 
+                           style="background:var(--card-bg);border:1px solid var(--border);color:var(--text);padding:6px 12px;border-radius:8px;width:200px;font-size:13px;"
+                           onkeyup="if(event.key==='Enter')doSearch()">
+                    <div id="searchResults" style="display:none;position:absolute;top:38px;right:0;width:400px;background:var(--card-bg);border:1px solid var(--border);border-radius:8px;max-height:300px;overflow-y:auto;z-index:100;box-shadow:0 8px 32px rgba(0,0,0,0.5);"></div>
+                </div>
+                <div class="dropdown" style="position:relative;">
+                    <button class="btn" onclick="this.nextElementSibling.classList.toggle('show')" style="font-size:13px;padding:6px 12px;">📥 Export</button>
+                    <div class="dropdown-menu" style="display:none;position:absolute;top:38px;right:0;background:var(--card-bg);border:1px solid var(--border);border-radius:8px;z-index:100;box-shadow:0 8px 32px rgba(0,0,0,0.5);min-width:160px;">
+                        <a href="/api/export/csv" style="display:block;padding:8px 16px;color:var(--text);text-decoration:none;font-size:13px;">📄 Export CSV</a>
+                        <a href="/api/export/json" style="display:block;padding:8px 16px;color:var(--text);text-decoration:none;font-size:13px;">📋 Export JSON</a>
+                        <a href="/api/export/iocs" style="display:block;padding:8px 16px;color:var(--text);text-decoration:none;font-size:13px;">🎯 Export IOCs</a>
+                    </div>
+                </div>
+                <button class="btn btn-scan" id="btnScan" onclick="runScan()">
+                    <span class="btn-icon">🔍</span> Run Scan
+                </button>
+                <div class="user-info">
+                    <span class="user-avatar">🛡️</span>
+                    <span>Analyst</span>
+                </div>
+            </div>
+        </header>
+        <div class="content-area">
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script>
+    function showToast(msg, type='info') {
+        const c = document.getElementById('toastContainer');
+        const t = document.createElement('div');
+        t.className = 'toast toast-' + type;
+        t.textContent = msg;
+        c.appendChild(t);
+        setTimeout(() => { t.classList.add('show'); }, 10);
+        setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 4000);
+    }
+    async function runScan() {
+        const btn = document.getElementById('btnScan');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="btn-icon spinner">⟳</span> Fetching Feeds...';
+        try {
+            const r = await fetch('/api/scan/feeds', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+            const d = await r.json();
+            showToast('Live scan complete! ' + d.ingested + ' real threats ingested.', 'success');
+            setTimeout(() => location.reload(), 2000);
+        } catch(e) {
+            showToast('Scan failed: ' + e.message, 'error');
+        }
+        btn.disabled = false;
+        btn.innerHTML = '<span class="btn-icon">🔍</span> Run Scan';
+    }
+    // Check Tor on every page
+    fetch('/api/tor/status').then(r=>r.json()).then(d=>{
+        const dot=document.getElementById('torDot');
+        const lbl=document.getElementById('torLabel');
+        if(d.connected){dot.classList.add('online');lbl.textContent='Tor: '+d.ip;}
+        else{dot.classList.add('offline');lbl.textContent='LIVE (No Tor)';}
+    }).catch(()=>{});
+
+    // Global search
+    async function doSearch() {
+        const q = document.getElementById('globalSearch').value.trim();
+        if (!q) return;
+        const div = document.getElementById('searchResults');
+        div.style.display = 'block';
+        div.innerHTML = '<p style="padding:12px;color:var(--text-muted);">Searching...</p>';
+        try {
+            const r = await fetch('/api/search?q=' + encodeURIComponent(q));
+            const d = await r.json();
+            if (d.results.length === 0) {
+                div.innerHTML = '<p style="padding:12px;color:var(--text-muted);">No results found.</p>';
+            } else {
+                let html = '';
+                d.results.slice(0, 10).forEach(t => {
+                    html += '<a href="/threat/' + t.id + '" style="display:block;padding:10px 14px;color:var(--text);text-decoration:none;border-bottom:1px solid var(--border);font-size:13px;">'
+                          + '<span class="badge badge-' + t.severity + '" style="font-size:10px;margin-right:6px;">' + t.severity.toUpperCase() + '</span>'
+                          + t.title.substring(0, 60) + '</a>';
+                });
+                if (d.count > 10) html += '<p style="padding:8px 14px;color:var(--text-muted);font-size:12px;">' + (d.count-10) + ' more results...</p>';
+                div.innerHTML = html;
+            }
+        } catch(e) { div.innerHTML = '<p style="padding:12px;color:var(--red);">Error: '+e.message+'</p>'; }
+    }
+
+    // Export dropdown toggle
+    document.querySelectorAll('.dropdown-menu').forEach(m => {
+        m.classList.contains('show') || (m.style.display = 'none');
+    });
+    document.addEventListener('click', e => {
+        document.querySelectorAll('.dropdown-menu').forEach(m => {
+            if (!m.parentElement.contains(e.target)) m.style.display = 'none';
+        });
+        if (!document.getElementById('globalSearch').contains(e.target) && !document.getElementById('searchResults').contains(e.target)) {
+            document.getElementById('searchResults').style.display = 'none';
+        }
+    });
+    document.querySelectorAll('.dropdown > button').forEach(btn => {
+        btn.addEventListener('click', e => {
+            e.stopPropagation();
+            const menu = btn.nextElementSibling;
+            menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+        });
+    });
+    </script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

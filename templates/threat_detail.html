@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{% block title %}Threat Detail{% endblock %}
+{% block page_title %}Threat Analysis{% endblock %}
+
+{% block content %}
+<a href="/threats" class="btn btn-ghost back-link">← Back to Threats</a>
+
+<div class="detail-grid">
+    <!-- Main Info -->
+    <div class="detail-main">
+        <div class="card">
+            <div class="detail-header">
+                <span class="badge badge-{{ threat.severity }} badge-lg">{{ threat.severity | upper }}</span>
+                <h2 class="detail-title">{{ threat.title }}</h2>
+            </div>
+            <p class="detail-desc">{{ threat.description }}</p>
+
+            <div class="detail-meta">
+                <div class="meta-item"><strong>Category:</strong> <span class="tag tag-{{ threat.category }}">{{ threat.category | replace('_',' ') }}</span></div>
+                <div class="meta-item"><strong>Source:</strong> {{ threat.source }}</div>
+                <div class="meta-item"><strong>Status:</strong>
+                    <select class="filter-select inline-select" id="statusSelect" onchange="updateStatus('{{ threat.id }}', this.value)">
+                        {% for s in ['new','investigating','resolved','false_positive'] %}
+                        <option value="{{ s }}" {% if threat.status == s %}selected{% endif %}>{{ s | replace('_',' ') | title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="meta-item"><strong>Detected:</strong> {{ threat.created_at[:19] if threat.created_at else 'N/A' }}</div>
+            </div>
+        </div>
+
+        <!-- Risk Score -->
+        <div class="card">
+            <h3>Risk Assessment</h3>
+            <div class="risk-gauge">
+                <div class="risk-score-big {% if threat.risk_score >= 80 %}risk-critical{% elif threat.risk_score >= 60 %}risk-high{% elif threat.risk_score >= 40 %}risk-medium{% else %}risk-low{% endif %}">
+                    {{ threat.risk_score }}
+                </div>
+                <div class="risk-bar-large">
+                    <div class="risk-fill" style="width:{{ threat.risk_score }}%"></div>
+                </div>
+                <span class="risk-label">/ 100</span>
+            </div>
+            {% if threat.ml_classification %}
+            <div class="ml-info">
+                <div class="meta-item"><strong>ML Classification:</strong> {{ threat.ml_classification | replace('_',' ') | title }}</div>
+                <div class="meta-item"><strong>ML Confidence:</strong> {{ "%.1f%%" | format(threat.ml_confidence * 100) }}</div>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- MITRE ATT&CK Mapping -->
+        <div class="card">
+            <h3>MITRE ATT&CK Mapping</h3>
+            <div id="mitreSection" style="font-size:13px;color:var(--text-muted);">Loading...</div>
+        </div>
+
+        <!-- GeoIP Info -->
+        {% if threat.geo and threat.geo.country and threat.geo.country != 'Unknown' %}
+        <div class="card">
+            <h3>GeoIP Location</h3>
+            <div style="font-size:13px;">
+                <div class="setting-row"><span>Country</span><strong>{{ threat.geo.country }} {{ threat.geo.country_code }}</strong></div>
+                <div class="setting-row"><span>City</span><span>{{ threat.geo.city or 'N/A' }}</span></div>
+                <div class="setting-row"><span>ISP</span><span>{{ threat.geo.isp or 'N/A' }}</span></div>
+                <div class="setting-row"><span>Organization</span><span>{{ threat.geo.org or 'N/A' }}</span></div>
+                <div class="setting-row"><span>ASN</span><span>{{ threat.geo.asn or 'N/A' }}</span></div>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Raw Content -->
+        {% if threat.raw_content %}
+        <div class="card">
+            <h3>Raw Content</h3>
+            <pre class="raw-content">{{ threat.raw_content[:2000] }}</pre>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Sidebar -->
+    <div class="detail-side">
+        <!-- IOCs -->
+        <div class="card">
+            <h3>Indicators of Compromise</h3>
+
+            {% if threat.extracted_emails %}
+            <div class="ioc-section">
+                <h4>📧 Emails ({{ threat.extracted_emails | length }})</h4>
+                <ul class="ioc-list">
+                    {% for e in threat.extracted_emails[:10] %}
+                    <li>{{ e }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+
+            {% if threat.extracted_credentials %}
+            <div class="ioc-section">
+                <h4>🔑 Credentials ({{ threat.extracted_credentials | length }})</h4>
+                <ul class="ioc-list">
+                    {% for c in threat.extracted_credentials[:10] %}
+                    <li>{{ c.email if c is mapping else c }} : ****</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+
+            {% if threat.keywords_matched %}
+            <div class="ioc-section">
+                <h4>🏷️ Keywords Matched</h4>
+                <div class="keyword-tags">
+                    {% for k in threat.keywords_matched %}
+                    <span class="keyword-tag">{{ k }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if threat.source_url %}
+        <div class="card">
+            <h3>Source</h3>
+            <code class="source-url">{{ threat.source_url }}</code>
+        </div>
+        {% endif %}
+
+        <!-- Threat Response Actions -->
+        <div class="card">
+            <h3>🛡️ Threat Response</h3>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+                <button class="btn btn-primary" onclick="investigateIP()">🔍 Investigate IP</button>
+                <button class="btn btn-scan" onclick="blockIP()" style="background:var(--red);">🚫 Block in Firewall</button>
+                <button class="btn" onclick="checkConnection()">📡 Check Connection</button>
+            </div>
+            <div id="responseResult" style="margin-top:14px;display:none;"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+async function updateStatus(id, status) {
+    await fetch('/api/threat/'+id+'/status', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({status})
+    });
+    showToast('Status updated to ' + status, 'success');
+}
+
+// Load MITRE ATT&CK mapping
+(async function() {
+    try {
+        const r = await fetch('/api/mitre/threat/{{ threat.id }}');
+        const d = await r.json();
+        const div = document.getElementById('mitreSection');
+        if (d.techniques && d.techniques.length > 0) {
+            let html = '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">';
+            d.techniques.forEach(t => {
+                html += '<span class="keyword-tag" style="background:rgba(139,92,246,0.2);color:#a78bfa;border:1px solid rgba(139,92,246,0.3);">'
+                      + t.id + ' ' + t.technique + '</span>';
+            });
+            html += '</div>';
+            div.innerHTML = html;
+        } else {
+            div.innerHTML = '<span style="color:var(--text-muted);">No ATT&CK mapping for this category.</span>';
+        }
+    } catch(e) { document.getElementById('mitreSection').innerHTML = 'Error loading'; }
+})();
+
+function extractIP(text) {
+    const m = text.match(/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/);
+    return m ? m[0] : null;
+}
+
+async function investigateIP() {
+    const ip = extractIP(document.querySelector('.detail-title').textContent)
+             || extractIP(document.querySelector('.raw-content')?.textContent || '')
+             || extractIP('{{ threat.source_url }}');
+    if (!ip) { showToast('No IP address found in this threat', 'error'); return; }
+
+    const div = document.getElementById('responseResult');
+    div.style.display = 'block';
+    div.innerHTML = '<p style="color:var(--text-muted);">Investigating ' + ip + '...</p>';
+
+    try {
+        const r = await fetch('/api/response/investigate/' + ip);
+        const d = await r.json();
+        let html = '<div style="font-size:13px;">';
+        html += '<div class="setting-row"><span>IP</span><strong>' + d.ip + '</strong></div>';
+        html += '<div class="setting-row"><span>Active Connection</span><span class="badge badge-'
+              + (d.active_connection ? 'critical' : 'info') + '">'
+              + (d.active_connection ? 'YES - DANGER!' : 'No') + '</span></div>';
+        html += '<div class="setting-row"><span>In DNS Cache</span><span>'
+              + (d.in_dns_cache ? 'Yes' : 'No') + '</span></div>';
+        html += '<div class="setting-row"><span>Firewall Blocked</span><span class="badge badge-'
+              + (d.firewall_blocked ? 'info' : 'medium') + '">'
+              + (d.firewall_blocked ? 'BLOCKED' : 'Not blocked') + '</span></div>';
+        html += '<div class="setting-row"><span>Assessment</span><span>' + d.risk_assessment + '</span></div>';
+        if (d.connection_details && d.connection_details.length > 0) {
+            html += '<pre class="raw-content" style="margin-top:8px;">' + d.connection_details.join('\n') + '</pre>';
+        }
+        html += '</div>';
+        div.innerHTML = html;
+        showToast('Investigation complete for ' + ip, 'success');
+    } catch(e) { div.innerHTML = '<p style="color:var(--red);">Error: '+e.message+'</p>'; }
+}
+
+async function blockIP() {
+    const ip = extractIP(document.querySelector('.detail-title').textContent)
+             || extractIP(document.querySelector('.raw-content')?.textContent || '')
+             || extractIP('{{ threat.source_url }}');
+    if (!ip) { showToast('No IP address found', 'error'); return; }
+    if (!confirm('Block ' + ip + ' in Windows Firewall?\n\n(Requires running the app as Administrator)')) return;
+
+    try {
+        const r = await fetch('/api/response/block/' + ip, {method:'POST'});
+        const d = await r.json();
+        const div = document.getElementById('responseResult');
+        div.style.display = 'block';
+        let html = '<div style="font-size:13px;">';
+        d.actions.forEach(a => {
+            html += '<div class="setting-row"><span>' + a.direction + '</span><span class="badge badge-'
+                  + (a.status === 'BLOCKED' ? 'info' : 'critical') + '">'
+                  + a.status + '</span></div>';
+            if (a.error) html += '<p style="color:var(--red);font-size:12px;">' + a.error + '</p>';
+        });
+        html += '</div>';
+        div.innerHTML = html;
+        showToast(d.actions[0].status === 'BLOCKED' ? 'IP blocked!' : 'Needs admin privileges', 
+                  d.actions[0].status === 'BLOCKED' ? 'success' : 'error');
+    } catch(e) { showToast('Error: '+e.message, 'error'); }
+}
+
+async function checkConnection() {
+    const ip = extractIP(document.querySelector('.detail-title').textContent)
+             || extractIP(document.querySelector('.raw-content')?.textContent || '')
+             || extractIP('{{ threat.source_url }}');
+    if (!ip) { showToast('No IP address found', 'error'); return; }
+
+    const div = document.getElementById('responseResult');
+    div.style.display = 'block';
+    div.innerHTML = '<p style="color:var(--text-muted);">Checking connections to ' + ip + '...</p>';
+    
+    try {
+        const r = await fetch('/api/response/investigate/' + ip);
+        const d = await r.json();
+        if (d.active_connection) {
+            div.innerHTML = '<div class="badge badge-critical" style="padding:12px;font-size:14px;">⚠️ WARNING: Your PC has an active connection to ' + ip + '!</div>'
+                          + '<pre class="raw-content" style="margin-top:8px;">' + d.connection_details.join('\n') + '</pre>';
+            showToast('DANGER: Active connection to malicious IP!', 'error');
+        } else {
+            div.innerHTML = '<div class="badge badge-info" style="padding:12px;font-size:14px;">✅ SAFE: No active connection to ' + ip + '</div>';
+            showToast('Safe - No connection found', 'success');
+        }
+    } catch(e) { div.innerHTML = '<p style="color:var(--red);">Error: '+e.message+'</p>'; }
+}
+</script>
+{% endblock %}
+

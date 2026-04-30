@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+.eggs/
+
+# Virtual Environment
+venv/
+env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Sensitive / Secrets
+.env
+config_local.py
+
+# ML model (regenerated on first run)
+ml/threat_model.pkl
+
+# Temp files from threat response
+_block_*.bat
+_unblock_*.bat
+
+# MongoDB data (if local)
+data/db/
+
+# Logs
+*.log
+
+# Tor
+tor/data/
+
+# Gemini/AI
+.gemini/

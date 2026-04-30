@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Alerts{% endblock %}
+{% block page_title %}Alert Center{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h3>Threat Alerts</h3>
+        <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm" id="btnReadAll" onclick="markAllRead()">✓ Mark All Read</button>
+            <button class="btn btn-sm" style="background:var(--red);color:#fff;" onclick="clearAll()">🗑️ Clear All</button>
+        </div>
+    </div>
+    <div class="alerts-list">
+        {% for a in alerts %}
+        <div class="alert-item {% if not a.is_read %}alert-unread{% endif %}" id="alert-{{ a.id }}">
+            <div class="alert-icon">
+                {% if a.severity == 'critical' %}🔴{% elif a.severity == 'high' %}🟠{% elif a.severity == 'medium' %}🟡{% else %}🔵{% endif %}
+            </div>
+            <div class="alert-body">
+                <div class="alert-msg">{{ a.message }}</div>
+                <div class="alert-meta">
+                    <span class="badge badge-{{ a.severity }}">{{ a.severity | upper }}</span>
+                    <span>{{ a.created_at[:16] if a.created_at else '' }}</span>
+                    {% if a.threat_title and a.threat_title != 'N/A' %}
+                    <span>• {{ a.threat_title[:60] }}</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="alert-actions">
+                {% if not a.is_read %}
+                <button class="btn btn-xs" onclick="markRead('{{ a.id }}')">✓</button>
+                {% endif %}
+                {% if a.threat_id %}
+                <a href="/threat/{{ a.threat_id }}" class="btn btn-xs">View</a>
+                {% endif %}
+                <button class="btn btn-xs" style="color:var(--red);" onclick="deleteAlert('{{ a.id }}')">🗑️</button>
+            </div>
+        </div>
+        {% endfor %}
+        {% if not alerts %}
+        <div class="empty-state">
+            <span class="empty-icon">🔔</span>
+            <p>No alerts yet. Run a scan to generate threat alerts.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+async function markRead(id) {
+    await fetch('/api/alerts/read/'+id, {method:'POST'});
+    document.getElementById('alert-'+id).classList.remove('alert-unread');
+    showToast('Alert marked as read', 'success');
+}
+async function markAllRead() {
+    await fetch('/api/alerts/read-all', {method:'POST'});
+    document.querySelectorAll('.alert-unread').forEach(el => el.classList.remove('alert-unread'));
+    showToast('All alerts marked as read', 'success');
+}
+async function clearAll() {
+    if (!confirm('Delete ALL alerts? This cannot be undone.')) return;
+    const r = await fetch('/api/alerts/clear', {method:'POST'});
+    const d = await r.json();
+    if (d.success) {
+        showToast('Cleared ' + d.deleted + ' alerts', 'success');
+        setTimeout(() => location.reload(), 1000);
+    } else {
+        showToast('Failed to clear alerts', 'error');
+    }
+}
+async function deleteAlert(id) {
+    const r = await fetch('/api/alerts/delete/'+id, {method:'POST'});
+    const d = await r.json();
+    if (d.success) {
+        const el = document.getElementById('alert-'+id);
+        el.style.transition = 'opacity 0.3s, transform 0.3s';
+        el.style.opacity = '0';
+        el.style.transform = 'translateX(30px)';
+        setTimeout(() => el.remove(), 300);
+        showToast('Alert deleted', 'success');
+    }
+}
+</script>
+{% endblock %}

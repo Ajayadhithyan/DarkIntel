@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block page_title %}Settings & Status{% endblock %}
+
+{% block content %}
+<div class="settings-grid">
+    <div class="card">
+        <h3>🖥️ System Status</h3>
+        <div class="setting-row"><span>Mode</span><span class="badge badge-{{ 'info' if demo_mode else 'critical' }}">{{ 'DEMO' if demo_mode else '🔴 LIVE' }}</span></div>
+        <div class="setting-row"><span>Database</span><span class="status-dot online"></span> MongoDB Connected</div>
+        <div class="setting-row"><span>ML Model</span><span class="status-dot online"></span> Loaded</div>
+        <div class="setting-row" id="torStatus">
+            <span>Tor Proxy</span><span class="status-dot offline"></span> Checking...
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>⏱️ Auto-Scanner (Scheduler)</h3>
+        <div class="setting-row" id="schedStatus">
+            <span>Status</span><span>Loading...</span>
+        </div>
+        <div class="setting-row" id="schedLast">
+            <span>Last Run</span><span>—</span>
+        </div>
+        <div class="setting-row" id="schedResult">
+            <span>Last Result</span><span>—</span>
+        </div>
+        <div style="margin-top:16px;display:flex;gap:10px;">
+            <button class="btn btn-primary" id="btnManualScan" onclick="manualScan()">▶ Run Scan Now</button>
+            <button class="btn" id="btnFeedScan" onclick="feedScan()">📡 Fetch All Feeds</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>🔔 Alert Configuration</h3>
+        <div class="setting-row">
+            <span>Email Alerts</span>
+            <span class="badge badge-{{ 'medium' if not demo_mode else 'low' }}">
+                {{ 'Configure in config.py' }}
+            </span>
+        </div>
+        <div class="setting-row">
+            <span>Telegram Alerts</span>
+            <span class="badge badge-{{ 'medium' if not demo_mode else 'low' }}">
+                {{ 'Configure in config.py' }}
+            </span>
+        </div>
+        <div style="margin-top:16px;display:flex;gap:10px;">
+            <button class="btn btn-sm" onclick="testEmail()">📧 Test Email</button>
+            <button class="btn btn-sm" onclick="testTelegram()">💬 Test Telegram</button>
+        </div>
+        <p class="hint" style="margin-top:14px;">
+            <strong>Email:</strong> Set <code>ALERT_EMAIL_ENABLED = True</code>, then configure 
+            <code>SMTP_USERNAME</code>, <code>SMTP_PASSWORD</code>, and <code>ALERT_RECIPIENTS</code> in <code>config.py</code>.<br><br>
+            <strong>Telegram:</strong> Set <code>ALERT_TELEGRAM_ENABLED = True</code>, then set 
+            <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_CHAT_ID</code>.
+        </p>
+    </div>
+
+    <div class="card">
+        <h3>🔍 Manual URL Scanner</h3>
+        <form onsubmit="scanUrl(event)">
+            <div class="form-group">
+                <label>Enter URL to scan (clearnet or .onion)</label>
+                <input type="text" id="scanUrlInput" class="form-input" placeholder="https://example.com or http://xyz.onion/page">
+            </div>
+            <button type="submit" class="btn btn-primary" id="btnScanUrl">🔍 Scan URL</button>
+        </form>
+        <div id="scanResult" class="scan-result" style="display:none;margin-top:16px;"></div>
+    </div>
+
+    <div class="card">
+        <h3>ℹ️ About</h3>
+        <p class="about-text">
+            <strong>Dark Web Threat Intelligence Platform — LIVE MODE</strong><br>
+            Real-time scraping of dark web and clearnet threat intelligence sources.
+            Automated feed ingestion, ML classification, risk scoring, and alerting.
+            Built for cybersecurity research purposes.
+        </p>
+        <h4 style="margin-top:12px;font-size:13px;color:var(--text-muted);">LIVE FEEDS:</h4>
+        <div class="tech-tags" style="margin-top:8px;">
+            <span class="keyword-tag">URLhaus (abuse.ch)</span>
+            <span class="keyword-tag">FeodoTracker</span>
+            <span class="keyword-tag">OpenPhish</span>
+            <span class="keyword-tag">blocklist.de</span>
+            <span class="keyword-tag">+ Custom .onion Sources</span>
+        </div>
+        <h4 style="margin-top:14px;font-size:13px;color:var(--text-muted);">TECH STACK:</h4>
+        <div class="tech-tags" style="margin-top:8px;">
+            <span class="keyword-tag">Python</span>
+            <span class="keyword-tag">Flask</span>
+            <span class="keyword-tag">MongoDB</span>
+            <span class="keyword-tag">scikit-learn</span>
+            <span class="keyword-tag">Tor/SOCKS5</span>
+            <span class="keyword-tag">Chart.js</span>
+        </div>
+    </div>
+</div>
+
+<script>
+// Check Tor status
+fetch('/api/tor/status').then(r=>r.json()).then(d => {
+    const el = document.getElementById('torStatus');
+    if (d.connected) {
+        el.innerHTML = '<span>Tor Proxy</span><span><span class="status-dot online"></span> Connected (IP: '+d.ip+')</span>';
+    } else {
+        el.innerHTML = '<span>Tor Proxy</span><span><span class="status-dot offline"></span> Not Connected</span>';
+    }
+}).catch(() => {
+    document.getElementById('torStatus').innerHTML = '<span>Tor Proxy</span><span><span class="status-dot offline"></span> Error</span>';
+});
+
+// Check scheduler status
+fetch('/api/scheduler/status').then(r=>r.json()).then(d => {
+    document.getElementById('schedStatus').innerHTML = '<span>Status</span><span class="badge badge-'+(d.running?'info':'low')+'">'+(d.running?'RUNNING':'STOPPED')+'</span>';
+    document.getElementById('schedLast').innerHTML = '<span>Last Run</span><span>'+(d.last_run||'Not yet')+'</span>';
+    if (d.last_result && d.last_result.ingested !== undefined) {
+        document.getElementById('schedResult').innerHTML = '<span>Last Result</span><span>'+d.last_result.ingested+' threats ingested</span>';
+    }
+});
+
+async function manualScan() {
+    const btn = document.getElementById('btnManualScan');
+    btn.disabled = true; btn.textContent = '⟳ Scanning...';
+    try {
+        const r = await fetch('/api/scan', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+        const d = await r.json();
+        showToast(d.message || 'Scan triggered!', 'success');
+    } catch(e) { showToast('Error: '+e.message, 'error'); }
+    btn.disabled = false; btn.textContent = '▶ Run Scan Now';
+}
+
+async function feedScan() {
+    const btn = document.getElementById('btnFeedScan');
+    btn.disabled = true; btn.textContent = '⟳ Fetching...';
+    try {
+        const r = await fetch('/api/scan/feeds', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+        const d = await r.json();
+        showToast('Feeds fetched! ' + d.ingested + ' threats ingested.', 'success');
+        setTimeout(() => location.reload(), 2000);
+    } catch(e) { showToast('Error: '+e.message, 'error'); }
+    btn.disabled = false; btn.textContent = '📡 Fetch All Feeds';
+}
+
+async function scanUrl(e) {
+    e.preventDefault();
+    const url = document.getElementById('scanUrlInput').value;
+    if (!url) return;
+    const btn = document.getElementById('btnScanUrl');
+    btn.disabled = true; btn.textContent = '⟳ Scanning...';
+    const div = document.getElementById('scanResult');
+    try {
+        const r = await fetch('/api/scan/url', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url})});
+        const d = await r.json();
+        if (d.success) {
+            const a = d.analysis;
+            div.style.display = 'block';
+            div.innerHTML = '<div class="card" style="margin:0;"><h4>Scan Results</h4>'
+                + '<div class="setting-row"><span>Category</span><span class="tag tag-'+a.category+'">'+a.category.replace('_',' ')+'</span></div>'
+                + '<div class="setting-row"><span>Severity</span><span class="badge badge-'+a.severity+'">'+a.severity.toUpperCase()+'</span></div>'
+                + '<div class="setting-row"><span>Risk Score</span><span>'+a.risk_score+'/100</span></div>'
+                + '<div class="setting-row"><span>Emails Found</span><span>'+a.stats.email_count+'</span></div>'
+                + '<div class="setting-row"><span>Credentials</span><span>'+a.stats.credential_count+'</span></div>'
+                + '<div class="setting-row"><span>Keywords</span><span>'+a.keywords.join(', ')+'</span></div>'
+                + '</div>';
+            showToast(d.threat_found ? 'Threat detected and stored!' : 'No threats found.', d.threat_found ? 'success' : 'info');
+        } else {
+            div.style.display = 'block';
+            div.innerHTML = '<div class="card" style="margin:0;color:var(--red);">Error: '+d.error+'</div>';
+        }
+    } catch(e) { showToast('Scan failed: '+e.message, 'error'); }
+    btn.disabled = false; btn.textContent = '🔍 Scan URL';
+}
+
+async function testEmail() { 
+    const r = await fetch('/api/alerts/test/email', {method:'POST'}); 
+    showToast('Test email sent (check config)', 'info'); 
+}
+async function testTelegram() { 
+    const r = await fetch('/api/alerts/test/telegram', {method:'POST'}); 
+    showToast('Test Telegram sent (check config)', 'info'); 
+}
+</script>
+{% endblock %}

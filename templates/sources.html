@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Sources{% endblock %}
+{% block page_title %}Data Sources{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h3>Monitored Sources</h3>
+        <button class="btn btn-primary btn-sm" onclick="document.getElementById('addSourceModal').classList.add('show')">+ Add Source</button>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead><tr><th>Name</th><th>Type</th><th>Reliability</th><th>Threats</th><th>Status</th></tr></thead>
+            <tbody>
+                {% for s in sources %}
+                <tr>
+                    <td><strong>{{ s.name }}</strong><br><code class="url-small">{{ s.url }}</code></td>
+                    <td><span class="tag">{{ s.source_type }}</span></td>
+                    <td>
+                        <div class="risk-bar-mini"><div class="risk-fill" style="width:{{ s.reliability_score * 100 }}%;background:#10b981"></div><span>{{ "%.0f%%" | format(s.reliability_score * 100) }}</span></div>
+                    </td>
+                    <td>{{ s.threats_found }}</td>
+                    <td><span class="status-dot {% if s.is_active %}online{% else %}offline{% endif %}"></span> {{ 'Active' if s.is_active else 'Inactive' }}</td>
+                </tr>
+                {% endfor %}
+                {% if not sources %}
+                <tr><td colspan="5" class="text-center">No sources configured. Add one above.</td></tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Source Modal -->
+<div class="modal-overlay" id="addSourceModal">
+    <div class="modal">
+        <h3>Add New Source</h3>
+        <form onsubmit="addSource(event)">
+            <div class="form-group"><label>Name</label><input type="text" id="srcName" class="form-input" required></div>
+            <div class="form-group"><label>URL</label><input type="text" id="srcUrl" class="form-input" placeholder="http://example.onion" required></div>
+            <div class="form-group"><label>Type</label>
+                <select id="srcType" class="filter-select"><option>forum</option><option>marketplace</option><option>paste_site</option><option>monitor</option></select>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-ghost" onclick="document.getElementById('addSourceModal').classList.remove('show')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Add Source</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+async function addSource(e) {
+    e.preventDefault();
+    const data = {name: document.getElementById('srcName').value, url: document.getElementById('srcUrl').value, source_type: document.getElementById('srcType').value, reliability_score: 0.5};
+    await fetch('/api/source', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
+    document.getElementById('addSourceModal').classList.remove('show');
+    showToast('Source added!', 'success');
+    setTimeout(() => location.reload(), 1000);
+}
+</script>
+{% endblock %}
